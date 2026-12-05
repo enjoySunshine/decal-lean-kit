@@ -186,6 +186,17 @@ const svgColorForTarget = (target, svgObject) => {
   return color
 }
 
+// Calculate the tangent of the given angle in degrees.
+// The double angle identity is more accurate than Math.tan() around 45 degrees.
+const tanDegrees = (degrees) => {
+  const radians = degrees * 0.017453292519943295
+  const cosine = Math.cos(radians * 2)
+  if (Math.abs(1 + cosine) < 1e-12) {
+    return Math.tan(radians)
+  }
+  return Math.sin(radians * 2) / (1 + cosine)
+}
+
 module.exports = {
   svg2cag,
   cagLengthX,
@@ -196,5 +207,6 @@ module.exports = {
   cssStyle,
   reflect,
   groupValue,
-  svgColorForTarget
+  svgColorForTarget,
+  tanDegrees
 }

@@ -4,6 +4,8 @@ const deserializer = require('../src/index.js')
 
 const { geometries, measurements } = require('@jscad/modeling')
 
+const { nearlyEqual } = require('../../test/helpers/nearlyEqual')
+
 // deserializer
 
 test('deserialize : instantiate svg (rect) to objects', (t) => {
@@ -515,4 +517,37 @@ test('deserialize : translate svg with defs using defs to script', (t) => {
   t.is(observed.length, 1)
   const shape = observed[0]
   t.is(shape.sides.length, 32)
+})
+
+// ################################
+
+test('deserialize : instantiate svg (rect) with skew and matrix transforms', (t) => {
+  const sourceSvg = `<svg>
+  <rect x="0" y="0" width="10" height="4"/>
+  <rect x="0" y="0" width="10" height="4" transform="translate(5 2)"/>
+  <rect x="0" y="0" width="10" height="4" transform="scale(2)"/>
+  <rect x="0" y="0" width="10" height="4" transform="skewX(45)"/>
+  <rect x="0" y="0" width="10" height="4" transform="skewY(45)"/>
+  <rect x="0" y="0" width="10" height="4" transform="matrix(1 0.5 0 1 0 0)"/>
+</svg>`
+
+  const observed = deserializer.deserialize({ output: 'geometry', target: 'geom2', addMetaData: false }, sourceSvg)
+  t.is(observed.length, 6)
+
+  // the untransformed rectangle defines the area and the bounds to compare against
+  const [plain, translated, scaled, skewX, skewY, matrix] = observed
+  const area = measurements.measureArea(plain)
+  t.deepEqual(measurements.measureBoundingBox(plain), [[0, -1.1288888, 0], [2.8222219999999996, 0, 0]])
+  t.deepEqual(measurements.measureBoundingBox(translated), [[1.4111109999999998, -1.6933331999999999, 0], [4.233332999999999, -0.5644444, 0]])
+  t.is(measurements.measureArea(scaled), 12.743899227654397)
+  t.deepEqual(measurements.measureBoundingBox(scaled), [[0, -2.2577776, 0], [5.644443999999999, 0, 0]])
+
+  // skewing and shearing keep the area of the original rectangle
+  // (sheared corners lose a bit of precision in the last place)
+  t.is(measurements.measureArea(skewX), area)
+  t.deepEqual(measurements.measureBoundingBox(skewX), [[0, -1.1288888, 0], [3.9511107999999995, 0, 0]])
+  nearlyEqual(t, measurements.measureArea(skewY), area, 1e-12)
+  t.deepEqual(measurements.measureBoundingBox(skewY), [[0, -3.9511107999999995, 0], [2.8222219999999996, 0, 0]])
+  nearlyEqual(t, measurements.measureArea(matrix), area, 1e-12)
+  t.deepEqual(measurements.measureBoundingBox(matrix), [[0, -2.5399997999999995, 0], [2.8222219999999996, 0, 0]])
 })

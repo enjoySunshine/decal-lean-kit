@@ -12,13 +12,13 @@ All code released under MIT license
 
 const saxes = require('saxes')
 
-const { colors, transforms } = require('@jscad/modeling')
+const { colors, transforms, maths } = require('@jscad/modeling')
 const { toArray } = require('@jscad/array-utils')
 const { ensureString } = require('@jscad/io-utils')
 
 const version = require('../package.json').version
 
-const { cagLengthX, cagLengthY, svgColorForTarget } = require('./helpers')
+const { cagLengthX, cagLengthY, svgColorForTarget, tanDegrees } = require('./helpers')
 const { svgSvg, svgRect, svgCircle, svgGroup, svgLine, svgPath, svgEllipse, svgPolygon, svgPolyline, svgUse } = require('./svgElementHelpers')
 const shapesMapGeometry = require('./shapesMapGeometry')
 const shapesMapJscad = require('./shapesMapJscad')
@@ -121,7 +121,7 @@ const translate = (src, options) => {
   //
 `
     : ''
-  code += 'const { colors, geometries, primitives, transforms } = require(\'@jscad/modeling\')\n\n'
+  code += 'const { colors, geometries, maths, primitives, transforms } = require(\'@jscad/modeling\')\n\n'
 
   options && options.statusCallback && options.statusCallback({ progress: 50 })
 
@@ -183,12 +183,18 @@ const objectify = (options, group) => {
         let rotateAttribute = null
         let scaleAttribute = null
         let translateAttribute = null
+        let skewXAttribute = null
+        let skewYAttribute = null
+        let matrixAttribute = null
 
         for (let j = 0; j < obj.transforms.length; j++) {
           const t = obj.transforms[j]
           if ('rotate' in t) { rotateAttribute = t }
           if ('scale' in t) { scaleAttribute = t }
           if ('translate' in t) { translateAttribute = t }
+          if ('skewX' in t) { skewXAttribute = t }
+          if ('skewY' in t) { skewYAttribute = t }
+          if ('matrix' in t) { matrixAttribute = t }
         }
         if (scaleAttribute !== null) {
           let x = Math.abs(scaleAttribute.scale[0])
@@ -203,6 +209,23 @@ const objectify = (options, group) => {
           if (y < 0) {
             shape = transforms.mirrorY(shape)
           }
+        }
+        if (skewXAttribute !== null) {
+          const t = tanDegrees(skewXAttribute.skewX[0])
+          shape = transforms.transform(svgMatrix(1, 0, t, 1, 0, 0), shape)
+        }
+        if (skewYAttribute !== null) {
+          const t = tanDegrees(skewYAttribute.skewY[0])
+          shape = transforms.transform(svgMatrix(1, t, 0, 1, 0, 0), shape)
+        }
+        if (matrixAttribute !== null) {
+          const a = parseFloat(matrixAttribute.matrix[0])
+          const b = parseFloat(matrixAttribute.matrix[1])
+          const c = parseFloat(matrixAttribute.matrix[2])
+          const d = parseFloat(matrixAttribute.matrix[3])
+          const x = cagLengthX(matrixAttribute.matrix[4], svgUnitsPmm, svgUnitsX)
+          const y = cagLengthY(matrixAttribute.matrix[5], svgUnitsPmm, svgUnitsY)
+          shape = transforms.transform(svgMatrix(a, b, c, d, x, y), shape)
         }
         if (rotateAttribute !== null) {
           const z = 0 - rotateAttribute.rotate * 0.017453292519943295 // radians
@@ -226,6 +249,18 @@ const objectify = (options, group) => {
 
   return geometries
 }
+
+/*
+ * Create a 2D affine transform matrix from the six SVG matrix(a b c d e f) values.
+ * SVG coordinates have Y pointing downwards, JSCAD coordinates have Y pointing upwards,
+ * so the matrix is flipped vertically, which keeps the result in JSCAD coordinates.
+ */
+const svgMatrix = (a, b, c, d, e, f) => maths.mat4.fromValues(
+  a, 0 - b, 0, 0,
+  0 - c, d, 0, 0,
+  0, 0, 1, 0,
+  e, 0 - f, 0, 1
+)
 
 /*
  * Convert the given group into JSCAD script
@@ -278,12 +313,18 @@ const codify = (options, group) => {
       let rotateAttribute = null
       let scaleAttribute = null
       let translateAttribute = null
+      let skewXAttribute = null
+      let skewYAttribute = null
+      let matrixAttribute = null
 
       for (let j = 0; j < obj.transforms.length; j++) {
         const t = obj.transforms[j]
         if ('rotate' in t) { rotateAttribute = t }
         if ('scale' in t) { scaleAttribute = t }
         if ('translate' in t) { translateAttribute = t }
+        if ('skewX' in t) { skewXAttribute = t }
+        if ('skewY' in t) { skewYAttribute = t }
+        if ('matrix' in t) { matrixAttribute = t }
       }
       if (scaleAttribute !== null) {
         let x = Math.abs(scaleAttribute.scale[0])
@@ -298,6 +339,23 @@ const codify = (options, group) => {
         if (y < 0) {
           code += `${indent}${on} = transforms.mirrorY(${on})\n`
         }
+      }
+      if (skewXAttribute !== null) {
+        const t = tanDegrees(skewXAttribute.skewX[0])
+        code += `${indent}${on} = transforms.transform(maths.mat4.fromValues(1, 0, 0, 0, ${0 - t}, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1), ${on})\n`
+      }
+      if (skewYAttribute !== null) {
+        const t = tanDegrees(skewYAttribute.skewY[0])
+        code += `${indent}${on} = transforms.transform(maths.mat4.fromValues(1, ${0 - t}, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1), ${on})\n`
+      }
+      if (matrixAttribute !== null) {
+        const a = parseFloat(matrixAttribute.matrix[0])
+        const b = parseFloat(matrixAttribute.matrix[1])
+        const c = parseFloat(matrixAttribute.matrix[2])
+        const d = parseFloat(matrixAttribute.matrix[3])
+        const x = cagLengthX(matrixAttribute.matrix[4], svgUnitsPmm, svgUnitsX)
+        const y = cagLengthY(matrixAttribute.matrix[5], svgUnitsPmm, svgUnitsY)
+        code += `${indent}${on} = transforms.transform(maths.mat4.fromValues(${a}, ${0 - b}, 0, 0, ${0 - c}, ${d}, 0, 0, 0, 0, 1, 0, ${x}, ${0 - y}, 0, 1), ${on})\n`
       }
       if (rotateAttribute !== null) {
         const z = 0 - rotateAttribute.rotate * 0.017453292519943295 // radians

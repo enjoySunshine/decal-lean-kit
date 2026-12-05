@@ -80,6 +80,19 @@ const svgTransforms = (cag, element) => {
           o = { rotate: a }
           cag.transforms.push(o)
           break
+        case 'skewX':
+          o = { skewX: a }
+          cag.transforms.push(o)
+          break
+        case 'skewY':
+          o = { skewY: a }
+          cag.transforms.push(o)
+          break
+        case 'matrix':
+          // matrix(a b c d e f), the six values of the 2D affine matrix
+          o = { matrix: a }
+          cag.transforms.push(o)
+          break
         default:
           break
       }
